@@ -208,6 +208,28 @@ def draw_text(x, y, message):
         glutBitmapCharacter(GLUT_BITMAP_8_BY_13, ord(character))
 
 
+def draw_point_label(pixel, point, color):
+    # Use the marker's projected position, with a fixed gap in window pixels.
+    x, y = pixel
+    screen_x = int((x + WIDTH // 2) * window_width / (WIDTH - 1))
+    screen_y = int((y + HEIGHT // 2) * window_height / (HEIGHT - 1))
+    px, py = (f"{value:.2f}".rstrip("0").rstrip(".") for value in point)
+    label = f"({px}, {py})"
+    label_width = len(label) * 8
+    text_x = screen_x + 9
+    if text_x + label_width > window_width - 4:
+        text_x = max(0, screen_x - label_width - 9)
+    text_y = max(2, min(screen_y + 5, window_height - 12))
+    # Keep labels near the left edge clear of the instructions and t readout.
+    if window_height >= 160:
+        if text_x < 660:
+            text_y = max(text_y, 53)
+        if text_x < 570:
+            text_y = min(text_y, window_height - 80)
+    glColor3f(*color)
+    draw_text(text_x, text_y, label)
+
+
 def display():
     draw_scene(lines, pending_point)
     glutSwapBuffers()  # Present the completed frame at once.
@@ -252,6 +274,7 @@ def draw_scene(scene_lines, selected_point):
     glEnd()
 
     # Dim rejected endpoints and keep accepted endpoints white.
+    point_labels = {}
     glPointSize(7.0)
     glBegin(GL_POINTS)
     for p0, p1, result in scene_lines:
@@ -259,12 +282,15 @@ def draw_scene(scene_lines, selected_point):
         glColor3f(*endpoint_color)
         for x, y in (p0, p1):
             glVertex2i(x, y)
+            point_labels[x, y] = ((x, y), endpoint_color)
         if result["accepted"]:
             glColor3f(1.0, 0.0, 0.0)
             for x, y in result["clipped"]:
                 if any(abs(value - edge) < EPSILON for value, edge in
                        ((x, XMIN), (x, XMAX), (y, YMIN), (y, YMAX))):
-                    glVertex2i(pixel_round(x), pixel_round(y))
+                    pixel = (pixel_round(x), pixel_round(y))
+                    glVertex2i(*pixel)
+                    point_labels[pixel] = ((x, y), (1.0, 0.0, 0.0))
 
             # Accepted segments get pink markers for candidates on P0--P1.
             glColor3f(*PINK)
@@ -273,11 +299,18 @@ def draw_scene(scene_lines, selected_point):
                 if on_original_segment(t):
                     x = p0[0] + t * (p1[0] - p0[0])
                     y = p0[1] + t * (p1[1] - p0[1])
-                    glVertex2i(pixel_round(x), pixel_round(y))
+                    pixel = (pixel_round(x), pixel_round(y))
+                    glVertex2i(*pixel)
+                    point_labels[pixel] = ((x, y), PINK)
     if selected_point is not None:
         glColor3f(0.0, 1.0, 1.0)
         glVertex2i(*selected_point)
+        point_labels[selected_point] = (selected_point, (0.0, 1.0, 1.0))
     glEnd()
+
+    # Bitmap text must be drawn outside the GL_POINTS block.
+    for pixel, (point, color) in point_labels.items():
+        draw_point_label(pixel, point, color)
 
     glColor3f(1.0, 1.0, 1.0)
     draw_text(10, window_height - 18, "Left click P0, then P1. Each pair adds a segment.")
